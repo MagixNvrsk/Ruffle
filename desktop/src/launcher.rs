@@ -483,6 +483,8 @@ pub struct LauncherUi {
     pub show_joystick: bool,
     /// Показать меню программы (кнопка «Меню») до следующей загрузки игры.
     pub show_menu_override: bool,
+    /// Время последнего запуска игры с геймпада (защита от повторного запуска).
+    last_launch: Option<Instant>,
     toast: Option<(String, Instant)>,
 }
 
@@ -499,6 +501,7 @@ impl LauncherUi {
             selected: 0,
             show_joystick: false,
             show_menu_override: false,
+            last_launch: None,
             toast: None,
         }
     }
@@ -535,6 +538,14 @@ impl LauncherUi {
         if self.entries.is_empty() {
             return;
         }
+        // Защита от повторного запуска, если нажатие на геймпаде пришло пачкой событий.
+        if self
+            .last_launch
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(1200))
+        {
+            return;
+        }
+        self.last_launch = Some(Instant::now());
         let idx = self.selected.min(self.entries.len() - 1);
         self.launch(idx);
     }
@@ -866,6 +877,7 @@ impl LauncherUi {
         let mut open = self.show_joystick;
         let mut settings = self.preferences.launcher_settings();
         let mut changed = false;
+        let mut save_now = false;
         let status = self.preferences.joystick_status();
 
         egui::Window::new("Джойстик")
@@ -946,11 +958,30 @@ impl LauncherUi {
                 ui.label(RichText::new("Прочее:").strong());
                 ui.label("• левый стик — курсор мыши (скорость задаёт чувствительность)");
                 ui.label("• активным становится первый геймпад, на котором появилась активность");
-                ui.label("• изменения сохраняются в settings.ini пунктом «Файл → Сохранить настройки»");
+                ui.label("• изменения сохраняются в settings.ini кнопкой ниже или пунктом «Файл → Сохранить настройки»");
+                ui.add_space(6.0);
+                if ui
+                    .button(RichText::new("Сохранить в settings.ini").size(16.0))
+                    .clicked()
+                {
+                    save_now = true;
+                }
             });
 
         if changed {
             self.preferences.set_launcher_settings(settings);
+        }
+        if save_now {
+            match self.preferences.save_launcher_settings() {
+                Ok(path) => {
+                    tracing::info!("Настройки сохранены: {}", path.display());
+                    self.toast(format!("Настройки сохранены: {}", path.display()));
+                }
+                Err(err) => {
+                    tracing::error!("Не удалось сохранить настройки: {err}");
+                    self.toast(format!("Не удалось сохранить настройки: {err}"));
+                }
+            }
         }
         self.show_joystick = open;
     }

@@ -447,17 +447,28 @@ impl MainWindow {
             EventType::AxisChanged(_, value, _) => value.abs() > 0.4,
             _ => false,
         };
-        if is_activity && self.active_gamepad.is_none() {
-            let name = gilrs
-                .connected_gamepad(id)
-                .map(|pad| pad.name().to_string())
-                .unwrap_or_else(|| "РіРµР№РјРїР°Рґ".to_string());
-            let connected = gilrs.gamepads().count();
-            tracing::info!("РђРєС‚РёРІРЅС‹Р№ РіРµР№РјРїР°Рґ: {name} (РІСЃРµРіРѕ РїРѕРґРєР»СЋС‡РµРЅРѕ: {connected})");
-            self.active_gamepad = Some(id);
-            self.preferences.set_joystick_status(format!(
-                "{name} (Р°РєС‚РёРІРЅС‹Р№, РїРѕРґРєР»СЋС‡РµРЅРѕ: {connected})"
-            ));
+        if is_activity {
+            // Активным становится первый геймпад, на котором появилась активность.
+            // Если прежний активный геймпад отключился (а событие Disconnected
+            // могли и не получить — например, при переподключении устройства),
+            // переключаемся на тот, где активность есть сейчас.
+            let need_switch = match self.active_gamepad {
+                None => true,
+                Some(active) if active == id => false,
+                Some(active) => gilrs.connected_gamepad(active).is_none(),
+            };
+            if need_switch {
+                let name = gilrs
+                    .connected_gamepad(id)
+                    .map(|pad| pad.name().to_string())
+                    .unwrap_or_else(|| "геймпад".to_string());
+                let connected = gilrs.gamepads().count();
+                tracing::info!("Активный геймпад: {name} (всего подключено: {connected})");
+                self.active_gamepad = Some(id);
+                self.preferences.set_joystick_status(format!(
+                    "{name} (активный, подключено: {connected})"
+                ));
+            }
         }
         if self.active_gamepad != Some(id) {
             return;
@@ -577,6 +588,11 @@ impl MainWindow {
         let ny = (self.mouse_pos.y as f32 + dy * speed * dt)
             .clamp(0.0, size.height.saturating_sub(1) as f32);
         self.mouse_pos = PhysicalPosition::new(nx as f64, ny as f64);
+        // Двигаем и настоящий курсор системы, чтобы его было видно на экране.
+        let _ = self
+            .gui
+            .window()
+            .set_cursor_position(PhysicalPosition::new(nx, ny));
         self.mouse_move_pending = true;
         self.flush_mouse_move();
         self.gui.window().request_redraw();
@@ -931,6 +947,12 @@ impl ApplicationHandler<RuffleEvent> for App {
             // timestamp in the past! Take that into consideration when changing this code.
             if let Some(next_frame_time) = main_window.next_frame_time {
                 event_loop.set_control_flow(ControlFlow::WaitUntil(next_frame_time));
+            } else if self.gilrs.is_some() {
+                // Ролик не запущен (каталог/меню) — тиков игрока нет, поэтому сами
+                // будим цикл событий, чтобы регулярно опрашивать геймпад.
+                event_loop.set_control_flow(ControlFlow::WaitUntil(
+                    Instant::now() + std::time::Duration::from_millis(30),
+                ));
             }
         }
     }
