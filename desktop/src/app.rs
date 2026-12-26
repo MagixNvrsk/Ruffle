@@ -48,6 +48,10 @@ struct MainWindow {
     /// РџРµСЂРІС‹Р№ РіРµР№РјРїР°Рґ, РЅР° РєРѕС‚РѕСЂРѕРј РїРѕСЏРІРёР»Р°СЃСЊ Р°РєС‚РёРІРЅРѕСЃС‚СЊ.
     active_gamepad: Option<gilrs::GamepadId>,
     last_stick_tick: Instant,
+    /// Перевести курсор на выделенную плитку каталога после навигации крестовиной.
+    center_cursor_on_tile: bool,
+    /// Нажатие геймпадом ушло в интерфейс egui (клик мышью), а не в ролик.
+    gamepad_click_consumed: bool,
 
     modifiers: Modifiers,
     min_window_size: LogicalSize<u32>,
@@ -410,6 +414,15 @@ impl MainWindow {
             self.update_gamepad_stick(gilrs);
         }
 
+        // Навигация крестовиной в каталоге: подводим настоящий курсор к центру
+        // выделенной плитки (после перерисовки каталога её прямоугольник известен).
+        if self.center_cursor_on_tile
+            && let Some(position) = self.gui.catalog_focus_selected()
+        {
+            self.mouse_pos = position;
+            self.center_cursor_on_tile = false;
+        }
+
         // Core loop
         // [NA] This used to be called `MainEventsCleared`, but I think the behaviour is different now.
         // We should look at changing our tick to happen somewhere else if we see any behavioural problems.
@@ -498,11 +511,27 @@ impl MainWindow {
         if !in_game {
             if pressed {
                 match action {
-                    PadAction::ArrowLeft => self.gui.catalog_nav(-1, 0),
-                    PadAction::ArrowRight => self.gui.catalog_nav(1, 0),
-                    PadAction::ArrowUp => self.gui.catalog_nav(0, -1),
-                    PadAction::ArrowDown => self.gui.catalog_nav(0, 1),
-                    PadAction::Click | PadAction::Start => self.gui.catalog_activate(),
+                    PadAction::ArrowLeft => {
+                        self.gui.catalog_nav(-1, 0);
+                        self.center_cursor_on_tile = true;
+                    }
+                    PadAction::ArrowRight => {
+                        self.gui.catalog_nav(1, 0);
+                        self.center_cursor_on_tile = true;
+                    }
+                    PadAction::ArrowUp => {
+                        self.gui.catalog_nav(0, -1);
+                        self.center_cursor_on_tile = true;
+                    }
+                    PadAction::ArrowDown => {
+                        self.gui.catalog_nav(0, 1);
+                        self.center_cursor_on_tile = true;
+                    }
+                    PadAction::Click | PadAction::Start => {
+                        // Клик мышью в позиции курсора: плитка под курсором —
+                        // запуск игры, иначе клик по кнопкам интерфейса.
+                        self.gui.catalog_click(self.mouse_pos);
+                    }
                     _ => {}
                 }
             }
@@ -512,6 +541,18 @@ impl MainWindow {
         match action {
             PadAction::Click => {
                 // РљР»РёРє вЂ” Р»РµРІР°СЏ РєРЅРѕРїРєР° РјС‹С€Рё РІ С‚РµРєСѓС‰РµР№ РїРѕР·РёС†РёРё РІРёСЂС‚СѓР°Р»СЊРЅРѕРіРѕ РєСѓСЂСЃРѕСЂР°.
+                if pressed {
+                    // Курсор над интерфейсом (кнопки горячей зоны, меню, диалоги)?
+                    // Тогда это клик мышью по интерфейсу, а не по ролику.
+                    self.gamepad_click_consumed = self.gui.wants_pointer_input();
+                    if self.gamepad_click_consumed {
+                        self.gui.click_at(self.mouse_pos);
+                        return;
+                    }
+                } else if self.gamepad_click_consumed {
+                    self.gamepad_click_consumed = false;
+                    return;
+                }
                 let (x, y) = self.gui.window_to_movie_position(self.mouse_pos);
                 let mouse_button = ruffle_core::events::MouseButton::Left;
                 if pressed {
@@ -558,9 +599,6 @@ impl MainWindow {
             return;
         }
         // РљСѓСЂСЃРѕСЂ РґРІРёРіР°РµРј С‚РѕР»СЊРєРѕ РІРѕ РІСЂРµРјСЏ РёРіСЂС‹.
-        if self.player.get().is_none() {
-            return;
-        }
         let Some(pad) = gilrs.connected_gamepad(id) else {
             return;
         };
@@ -803,6 +841,8 @@ impl ApplicationHandler<RuffleEvent> for App {
                 pending_show: movie_url.is_none(),
                 active_gamepad: None,
                 last_stick_tick: Instant::now(),
+                center_cursor_on_tile: false,
+                gamepad_click_consumed: false,
                 modifiers: Modifiers::default(),
                 time: Instant::now(),
                 next_frame_time: None,

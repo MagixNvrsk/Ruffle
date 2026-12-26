@@ -485,6 +485,9 @@ pub struct LauncherUi {
     pub show_menu_override: bool,
     /// Время последнего запуска игры с геймпада (защита от повторного запуска).
     last_launch: Option<Instant>,
+    /// Прямоугольники плиток последнего кадра каталога (координаты egui):
+    /// по ним работает клик геймпадом и подвод курсора к выделенной плитке.
+    tile_rects: Vec<(usize, Rect)>,
     toast: Option<(String, Instant)>,
 }
 
@@ -502,6 +505,7 @@ impl LauncherUi {
             show_joystick: false,
             show_menu_override: false,
             last_launch: None,
+            tile_rects: Vec::new(),
             toast: None,
         }
     }
@@ -533,21 +537,55 @@ impl LauncherUi {
         self.selected = idx;
     }
 
-    /// Запуск выбранной плитки (A / Start на геймпаде).
-    pub fn activate(&mut self) {
-        if self.entries.is_empty() {
-            return;
+    /// Индекс выделенной плитки.
+    pub fn selected_index(&self) -> usize {
+        self.selected
+    }
+
+    /// Плитка каталога под точкой (координаты egui). Под окном настроек джойстика
+    /// клики по плиткам не ловим — кликает само окно.
+    pub fn tile_at(&self, point: Pos2) -> Option<usize> {
+        if self.show_joystick {
+            return None;
         }
-        // Защита от повторного запуска, если нажатие на геймпаде пришло пачкой событий.
+        self.tile_rects
+            .iter()
+            .find(|(_, rect)| rect.contains(point))
+            .map(|(index, _)| *index)
+    }
+
+    /// Центр плитки в координатах egui (подвести курсор после навигации крестовиной).
+    pub fn tile_center(&self, index: usize) -> Option<Pos2> {
+        self.tile_rects
+            .iter()
+            .find(|(i, _)| *i == index)
+            .map(|(_, rect)| rect.center())
+    }
+
+    /// Запуск плитки по клику геймпадом (с защитой от повторного срабатывания).
+    pub fn open_tile(&mut self, index: usize) -> bool {
+        if index >= self.entries.len() {
+            return false;
+        }
         if self
             .last_launch
             .is_some_and(|t| t.elapsed() < Duration::from_millis(1200))
         {
-            return;
+            return true;
         }
         self.last_launch = Some(Instant::now());
-        let idx = self.selected.min(self.entries.len() - 1);
-        self.launch(idx);
+        self.selected = index;
+        self.launch(index);
+        true
+    }
+
+    /// Клик геймпадом по точке (координаты egui): если под курсором плитка —
+    /// запускаем игру. Возвращает true, если плитка была найдена.
+    pub fn click_tile_at(&mut self, point: Pos2) -> bool {
+        let Some(index) = self.tile_at(point) else {
+            return false;
+        };
+        self.open_tile(index)
     }
 
     fn launch(&self, index: usize) {
@@ -628,6 +666,7 @@ impl LauncherUi {
     /// Экран каталога: сетка 3×2 плитки, размер которых пересчитывается под
     /// текущий размер окна/экрана. Если игр больше 6 — страницы.
     pub fn show_catalog(&mut self, ctx: &Context, ui: &mut Ui) {
+        self.tile_rects.clear();
         egui::CentralPanel::no_frame().show(ui, |ui| {
             let bg = ui.max_rect();
             ui.painter()
@@ -730,6 +769,7 @@ impl LauncherUi {
     ) -> bool {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(tile_w, tile_h), egui::Sense::click());
+        self.tile_rects.push((index, rect));
         let hovered = response.hovered();
         let selected = index == self.selected;
         let painter = ui.painter_at(rect);

@@ -539,9 +539,61 @@ impl GuiController {
         self.window.request_redraw();
     }
 
-    /// Запуск выбранной в каталоге игры (A / Start на геймпаде).
-    pub fn catalog_activate(&mut self) {
-        self.gui.catalog_activate();
+    /// Клик геймпадом (кнопка A) в каталоге: если под курсором плитка — запуск игры,
+    /// иначе — обычный клик левой кнопкой мыши по интерфейсу (кнопки, диалоги).
+    pub fn catalog_click(&mut self, position: PhysicalPosition<f64>) {
+        let scale = self.window.scale_factor();
+        let point = egui::pos2(
+            (position.x / scale) as f32,
+            (position.y / scale) as f32,
+        );
+        if self.gui.catalog_click_tile(point) {
+            return;
+        }
+        self.click_at(position);
+    }
+
+    /// Синтетический клик левой кнопкой мыши в заданной позиции окна
+    /// (управление интерфейсом egui с геймпада).
+    pub fn click_at(&mut self, position: PhysicalPosition<f64>) {
+        use winit::event::{DeviceId, ElementState, MouseButton};
+        let device_id = DeviceId::dummy();
+        let events = [
+            WindowEvent::CursorMoved {
+                device_id,
+                position,
+            },
+            WindowEvent::MouseInput {
+                device_id,
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+            },
+            WindowEvent::MouseInput {
+                device_id,
+                state: ElementState::Released,
+                button: MouseButton::Left,
+            },
+        ];
+        for event in &events {
+            let _ = self.handle_event(event);
+        }
+        self.window.request_redraw();
+    }
+
+    /// Курсор находится над элементами интерфейса egui (а не над роликом).
+    pub fn wants_pointer_input(&self) -> bool {
+        self.egui_winit.egui_ctx().egui_wants_pointer_input()
+    }
+
+    /// Переводит настоящий курсор на центр выделенной плитки каталога
+    /// (навигация крестовиной). Возвращает новую позицию в пикселях окна.
+    pub fn catalog_focus_selected(&self) -> Option<PhysicalPosition<f64>> {
+        let center = self.gui.catalog_selected_tile_center()?;
+        let scale = self.window.scale_factor();
+        let position =
+            PhysicalPosition::new(f64::from(center.x) * scale, f64::from(center.y) * scale);
+        let _ = self.window.set_cursor_position(position);
+        Some(position)
     }
 
     pub fn open_dialog(&mut self, dialog_event: DialogDescriptor) {

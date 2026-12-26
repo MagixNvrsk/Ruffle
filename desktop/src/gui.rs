@@ -88,9 +88,16 @@ impl RuffleGui {
         self.launcher.nav(dx, dy);
     }
 
-    /// Запуск выбранной в каталоге игры (A / Start на геймпаде).
-    pub fn catalog_activate(&mut self) {
-        self.launcher.activate();
+    /// Клик геймпадом по плитке каталога в точке (координаты egui).
+    /// Возвращает true, если под точкой была плитка и игра запускается.
+    pub fn catalog_click_tile(&mut self, point: egui::Pos2) -> bool {
+        self.launcher.click_tile_at(point)
+    }
+
+    /// Центр выделенной плитки каталога (координаты egui).
+    pub fn catalog_selected_tile_center(&self) -> Option<egui::Pos2> {
+        let index = self.launcher.selected_index();
+        self.launcher.tile_center(index)
     }
 
     /// Renders all of the main Ruffle UI, including the main menu and context menus.
