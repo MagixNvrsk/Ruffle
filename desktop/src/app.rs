@@ -527,7 +527,7 @@ impl MainWindow {
                         self.gui.catalog_nav(0, 1);
                         self.center_cursor_on_tile = true;
                     }
-                    PadAction::Click | PadAction::Start => {
+                    PadAction::Click | PadAction::Start | PadAction::Select => {
                         // Клик мышью в позиции курсора: плитка под курсором —
                         // запуск игры, иначе клик по кнопкам интерфейса.
                         self.gui.catalog_click(self.mouse_pos);
@@ -570,8 +570,9 @@ impl MainWindow {
                     });
                 }
             }
-            PadAction::Back | PadAction::Start | PadAction::Select => {
-                // РќР°Р·Р°Рґ РІ РєР°С‚Р°Р»РѕРі.
+            PadAction::Back => {
+                // Назад в каталог — только отдельное действие «Назад в каталог»
+                // из настроек джойстика, без дублирования на Start/Select.
                 if pressed {
                     let _ = self.event_loop_proxy.send_event(RuffleEvent::CloseFile);
                 }

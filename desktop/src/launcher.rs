@@ -155,8 +155,8 @@ impl PadAction {
         match self {
             PadAction::Click => "Клик мышью (в каталоге — запуск игры)",
             PadAction::Back => "Назад в каталог",
-            PadAction::Start => "Start: в каталоге — запуск, в игре — в каталог",
-            PadAction::Select => "Back/Select: в каталоге — запуск, в игре — в каталог",
+            PadAction::Start => "Start: в каталоге — запуск игры",
+            PadAction::Select => "Select: в каталоге — запуск игры",
             PadAction::ArrowLeft => "Стрелка влево / выбор в каталоге",
             PadAction::ArrowRight => "Стрелка вправо / выбор в каталоге",
             PadAction::ArrowUp => "Стрелка вверх / выбор в каталоге",
